@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.backends.legacy:build"
+
+[project]
+name = "selective-rag"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.26",
+    "scikit-learn>=1.2",      # CalibratedClassifierCV(estimator=...) API
+    "sentence-transformers>=2.7",
+    "bm25s>=0.2",
+    "openai>=1.30",           # works against Ollama / vLLM / hosted endpoints
+    "datasets>=2.18",         # HuggingFace datasets for SQuAD 2.0
+    "matplotlib>=3.8",        # reliability diagram + risk-coverage plots
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-cov"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["selective_rag*"]
+
+[tool.pytest.ini_options]
+testpaths = ["test_metrics.py", "test_retriever_generator.py", "test_retriever_integration.py", "test_experiment.py"]
+addopts = "-v"
