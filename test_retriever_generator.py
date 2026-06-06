@@ -71,3 +71,64 @@ def test_squad_token_f1_no_overlap():
 
 def test_squad_token_f1_empty_gold():
     assert squad_token_f1("anything", []) == pytest.approx(0.0)
+
+
+# ---------------------------------------------------------------------------
+# RAGGenerator self-consistency fallback
+# ---------------------------------------------------------------------------
+
+def test_generator_falls_back_to_sequential_on_batch_rejection():
+    """When the batched n>1 call raises, _use_sequential flips and sequential calls run."""
+    from unittest.mock import MagicMock, patch
+    from selective_rag.generator import RAGGenerator
+
+    call_log = []
+
+    def fake_create(**kwargs):
+        call_log.append(kwargs.get("n", 1))
+        if kwargs.get("n", 1) > 1:
+            raise Exception("405 method not allowed")
+        resp = MagicMock()
+        resp.choices = [MagicMock()]
+        resp.choices[0].message.content = "The Rhine river."
+        return resp
+
+    client = MagicMock()
+    client.chat.completions.create.side_effect = fake_create
+
+    gen = RAGGenerator(client, model="test", consistency_samples=3)
+    assert gen._use_sequential is False
+
+    samples = gen._generate_samples("test query", "test context")
+
+    # Batch call was tried first (n=3), then 3 sequential calls (n=1 each)
+    assert call_log[0] == 3           # first attempt was batched
+    assert all(n == 1 for n in call_log[1:])  # fallback was sequential
+    assert len(samples) == 3          # got all 3 samples
+    assert gen._use_sequential is True  # flag flipped for rest of run
+
+
+def test_generator_skips_batch_after_first_failure():
+    """After _use_sequential is True, the batch path is never tried again."""
+    from unittest.mock import MagicMock
+    from selective_rag.generator import RAGGenerator
+
+    call_log = []
+
+    def fake_create(**kwargs):
+        call_log.append(kwargs.get("n", 1))
+        resp = MagicMock()
+        resp.choices = [MagicMock()]
+        resp.choices[0].message.content = "answer"
+        return resp
+
+    client = MagicMock()
+    client.chat.completions.create.side_effect = fake_create
+
+    gen = RAGGenerator(client, model="test", consistency_samples=2)
+    gen._use_sequential = True  # simulate already-flipped state
+
+    samples = gen._generate_samples("q", "ctx")
+
+    assert all(n == 1 for n in call_log)  # no batch call attempted
+    assert len(samples) == 2

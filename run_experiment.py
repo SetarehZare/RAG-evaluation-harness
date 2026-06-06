@@ -11,6 +11,9 @@ python run_experiment.py --model gpt-4o-mini --base-url https://api.openai.com/v
 # Skip generation; re-run analysis + plots from a saved results file:
 python run_experiment.py --results-file results.jsonl --analyze-only
 
+# Resume a run that was interrupted partway through:
+python run_experiment.py --model llama3.2 --limit 500 --resume
+
 Flags
 -----
 --model         Model name understood by the endpoint.
@@ -22,6 +25,7 @@ Flags
 --train-frac    Fraction of queries for calibrator training (default: 0.4).
 --results-file  JSONL file to save/load raw per-query results.
 --analyze-only  Skip generation; load --results-file and re-run analysis.
+--resume        Skip queries already saved in --results-file; append new results.
 --out-dir       Directory for plots and summary (default: ./experiment_out).
 --split         SQuAD split to use: train or validation (default: validation).
 """
@@ -56,6 +60,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--train-frac", type=float, default=0.4)
     p.add_argument("--results-file", default="results.jsonl")
     p.add_argument("--analyze-only", action="store_true")
+    p.add_argument("--resume", action="store_true",
+                   help="Skip queries already saved in --results-file and append new results")
     p.add_argument("--out-dir", default="experiment_out")
     p.add_argument("--split", default="validation", choices=["train", "validation"])
     p.add_argument("--seed", type=int, default=42)
@@ -98,9 +104,24 @@ def run_generation(args: argparse.Namespace, out_path: Path) -> None:
     generator = RAGGenerator(client, model=args.model, consistency_samples=args.n_samples)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    # Resume: load IDs already written so we can skip them
+    completed_ids: set[str] = set()
+    if args.resume and out_path.exists():
+        with out_path.open(encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line:
+                    completed_ids.add(json.loads(line)["query_id"])
+        logger.info("Resuming — skipping %d already-completed queries", len(completed_ids))
+
+    file_mode = "a" if args.resume and completed_ids else "w"
     written = 0
-    with out_path.open("w", encoding="utf-8") as f:
+    skipped = len(completed_ids)
+    with out_path.open(file_mode, encoding="utf-8") as f:
         for i, query in enumerate(queries):
+            if query.query_id in completed_ids:
+                continue
             try:
                 retrieval = retriever.retrieve(query.question)
                 result = generator.generate(query.question, retrieval)
@@ -129,13 +150,15 @@ def run_generation(args: argparse.Namespace, out_path: Path) -> None:
                 f.write(json.dumps(record) + "\n")
                 written += 1
 
-                if (i + 1) % 20 == 0:
-                    logger.info("  %d/%d done", i + 1, len(queries))
+                if (written + skipped) % 20 == 0:
+                    logger.info("  %d/%d done (%d new, %d resumed)",
+                                written + skipped, len(queries), written, skipped)
 
             except Exception:
                 logger.warning("Query %s failed; skipping", query.query_id, exc_info=True)
 
-    logger.info("Wrote %d records to %s", written, out_path)
+    logger.info("Finished — wrote %d new records, %d skipped (already done). File: %s",
+                written, skipped, out_path)
 
 
 # ---------------------------------------------------------------------------

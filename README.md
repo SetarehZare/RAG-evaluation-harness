@@ -1,7 +1,10 @@
 # 🔍 Selective RAG — Calibrated Abstention for Retrieval-Augmented QA
 
-> ✅ **Result:** the trained calibrator cut the confident-wrong rate from **42.5% → 13.3%**
-> while still answering **27.5%** of queries — measured on 120 held-out SQuAD 2.0 questions.
+![Tests](https://github.com/SulaimanS11/RAG-evaluation-harness/actions/workflows/test.yml/badge.svg)
+
+> ✅ **Result:** the trained calibrator cut the confident-wrong rate from **42.3% → 17.6%**
+> while still answering **30.3%** of queries — measured on 357 held-out SQuAD 2.0 questions
+> (threshold 0.35; push to 0.40 for 2.5% confident-wrong at 7% coverage).
 
 Signal: most RAG projects show the happy path. This one measures *when the system
 should refuse to answer* — and builds a calibrated layer that makes that decision well.
@@ -318,9 +321,9 @@ is computed on each:
 
 ```python
 # threshold = 0.5: answer if confidence ≥ 0.5, refuse otherwise
-confident_wrong_rate(outcomes_verbalized,  threshold=0.5)  # 0.425
-confident_wrong_rate(outcomes_retrieval,   threshold=0.5)  # 0.658
-confident_wrong_rate(outcomes_calibrated,  threshold=0.5)  # 0.133  ← wins
+confident_wrong_rate(outcomes_verbalized,  threshold=0.35)  # 0.423
+confident_wrong_rate(outcomes_retrieval,   threshold=0.35)  # 0.703
+confident_wrong_rate(outcomes_calibrated,  threshold=0.35)  # 0.176  ← wins
 ```
 
 Two plots are saved:
@@ -430,28 +433,54 @@ different train fraction) without paying for generation again.
 
 ## 6. 📊 Results
 
-Measured on 120 held-out test queries, llama3.2, SQuAD 2.0 validation split.
+Measured on 357 held-out test queries, llama3.2, SQuAD 2.0 validation split (595 total queries, 40/60 train/test split).
+
+### Signal comparison (threshold = 0.35)
 
 | Signal | Confident-wrong ↓ | AURC ↓ | ECE ↓ | Coverage | Abstention recall |
 |---|---|---|---|---|---|
-| Verbalized confidence | 42.5% | 0.644 | 0.218 | 68.3% | 33.3% |
-| Retrieval score (raw) | 65.8% | 0.570 | 0.635 | 100.0% | 0.0% |
-| **Calibrated (ours)** | **13.3%** | **0.603** | **0.207** | **27.5%** | **77.8%** |
+| Verbalized confidence | 42.3% | 0.665 | 0.157 | 67.8% | 41.9% |
+| Retrieval score (raw) | 70.3% | 0.677 | 0.689 | 100.0% | 0.0% |
+| **Calibrated (ours)** | **17.6%** | **0.591** | **0.033** | **30.3%** | **73.3%** |
 
 **Reading the table:**
 - **Confident-wrong rate** — fraction of *all* queries that were answered yet wrong. The headline. Lower is better.
-- **AURC** — area under the risk–coverage curve. Measures the tradeoff across *all* thresholds, not just 0.5. Lower is better.
-- **ECE** — gap between stated confidence and actual accuracy. 0 = perfect calibration.
-- **Coverage** — fraction of queries the system answered at threshold 0.5.
-- **Abstention recall** — of the genuinely unanswerable queries, how many did the system correctly refuse?
+- **AURC** — area under the risk–coverage curve. Measures the tradeoff across *all* thresholds. Lower is better.
+- **ECE** — gap between stated confidence and actual accuracy. 0 = perfect calibration. **0.033 is near-perfect.**
+- **Coverage** — fraction of queries the system answered at this threshold.
+- **Abstention recall** — of the genuinely unanswerable queries, how many were correctly refused?
 
 **Key observations:**
 - Raw retrieval score answers *everything* (100% coverage) because all RRF scores
-  exceed 0.5 — it is a similarity score, not a calibrated probability. Useless as a threshold signal on its own.
-- Verbalized confidence is already useful but overconfident (ECE = 0.218 means the model
-  consistently overstates its certainty).
-- The calibrator cuts confident-wrong rate by **68% relative** (42.5% → 13.3%) and
-  catches **77.8%** of unanswerable queries, by fusing all five features rather than trusting any single one.
+  exceed 0.35 — it is a similarity score, not a calibrated probability. Useless as a threshold signal on its own.
+- Verbalized confidence is already useful but overconfident (ECE = 0.157 — model consistently overstates certainty).
+- The calibrator cuts confident-wrong rate by **58% relative** (42.3% → 17.6%),
+  catches **73.3%** of unanswerable queries, and achieves **ECE = 0.033** — nearly perfectly calibrated.
+
+### Threshold sweep (calibrated signal)
+
+The threshold controls the coverage / accuracy tradeoff. Pick the row that fits your use case:
+
+| Threshold | Coverage | Confident-wrong ↓ | Abstention recall | Selective risk |
+|---|---|---|---|---|
+| 0.10 | 94.4% | 65.3% | 7.1% | 69.1% |
+| 0.20 | 73.9% | 49.6% | 28.6% | 67.0% |
+| 0.30 | 39.8% | 23.8% | 64.8% | 59.9% |
+| **0.35** ← recommended | **30.3%** | **17.6%** | **73.3%** | **58.3%** |
+| 0.40 | 7.0% | 2.5% | 97.6% | 36.0% |
+| 0.50 | 4.8% | 1.7% | 98.1% | 35.3% |
+
+Run any row with: `python run_experiment.py --threshold <value> --analyze-only`
+
+### Plots
+
+**Risk–coverage curve** — the calibrated signal (blue) stays below the others at every coverage level, meaning lower error rate for the same answer rate.
+
+![Risk–coverage curve](figures/risk_coverage.png)
+
+**Reliability diagram — calibrated signal** — bars sit close to the diagonal, confirming ECE = 0.033. When the calibrator says 70% confident, it's right ~70% of the time.
+
+![Reliability diagram — calibrated](figures/reliability_calibrated.png)
 
 ---
 

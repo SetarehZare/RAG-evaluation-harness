@@ -111,6 +111,8 @@ class RAGGenerator:
         self._n = consistency_samples
         self._temperature = temperature
         self._max_tokens = max_tokens
+        # Flipped to True on first 405/batch-rejection; stays True for the run
+        self._use_sequential: bool = False
 
     # ------------------------------------------------------------------
     # Public API
@@ -222,29 +224,59 @@ class RAGGenerator:
             return 0.5
 
     def _generate_samples(self, query: str, context: str) -> list[str]:
-        """N independent samples for self-consistency."""
+        """N independent samples for self-consistency.
+
+        Tries a single batched call (n=N) first — efficient for OpenAI and
+        endpoints that support it.  If the endpoint rejects n>1 (e.g. Ollama
+        returns HTTP 405), falls back to N sequential single calls and remembers
+        that decision for the rest of the run so we never retry the batch path.
+        """
         if self._n <= 0:
             return []
-        try:
-            response = self._client.chat.completions.create(
-                model=self._model,
-                messages=[
-                    {"role": "system", "content": _ANSWER_SYSTEM},
-                    {
-                        "role": "user",
-                        "content": _ANSWER_USER_TMPL.format(
-                            context=context, question=query
-                        ),
-                    },
-                ],
-                temperature=self._temperature,
-                max_tokens=self._max_tokens,
-                n=self._n,
-            )
-            return [c.message.content.strip() for c in response.choices]
-        except Exception:
-            logger.warning("Self-consistency sampling failed; skipping", exc_info=True)
-            return []
+
+        messages = [
+            {"role": "system", "content": _ANSWER_SYSTEM},
+            {
+                "role": "user",
+                "content": _ANSWER_USER_TMPL.format(context=context, question=query),
+            },
+        ]
+
+        # Fast path: batched call (OpenAI, vLLM, ...)
+        if not self._use_sequential:
+            try:
+                response = self._client.chat.completions.create(
+                    model=self._model,
+                    messages=messages,
+                    temperature=self._temperature,
+                    max_tokens=self._max_tokens,
+                    n=self._n,
+                )
+                return [c.message.content.strip() for c in response.choices]
+            except Exception:
+                logger.warning(
+                    "Batched n=%d call failed (endpoint may not support n>1); "
+                    "switching to sequential single calls for the rest of this run.",
+                    self._n,
+                )
+                self._use_sequential = True  # don't retry batch path again
+
+        # Fallback path: N sequential single calls (Ollama, LM Studio, ...)
+        samples: list[str] = []
+        for _ in range(self._n):
+            try:
+                response = self._client.chat.completions.create(
+                    model=self._model,
+                    messages=messages,
+                    temperature=self._temperature,
+                    max_tokens=self._max_tokens,
+                    n=1,
+                )
+                samples.append(response.choices[0].message.content.strip())
+            except Exception:
+                logger.warning("Sequential sample failed; skipping one sample", exc_info=True)
+
+        return samples
 
     @staticmethod
     def _agreement(primary: str, samples: list[str]) -> float:
