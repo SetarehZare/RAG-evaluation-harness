@@ -274,7 +274,22 @@ def run_analysis(args: argparse.Namespace, results_path: Path, out_dir: Path) ->
             f"  Abstention recall:          {m['abstention_recall']:.1%}"
         )
 
-    summary_text = "\n".join(summary_lines)
+    # Recommend the threshold where calibrated confident-wrong rate first drops below 20%
+    recommendation = ""
+    for t in np.arange(0.05, 1.0, 0.05):
+        m = selective_metrics_at_threshold(outcomes_c, float(t))
+        if m["confident_wrong_rate"] <= 0.20 and m["coverage"] > 0:
+            recommendation = (
+                f"\n{'=' * 64}\n"
+                f"Recommended threshold (calibrated, confident-wrong <= 20%):\n"
+                f"  --threshold {t:.2f}  =>  coverage {m['coverage']:.1%}, "
+                f"confident-wrong {m['confident_wrong_rate']:.1%}, "
+                f"abstention recall {m['abstention_recall']:.1%}\n"
+                f"Re-run analysis: python run_experiment.py --threshold {t:.2f} --analyze-only"
+            )
+            break
+
+    summary_text = "\n".join(summary_lines) + recommendation
     print(summary_text)
     summary_path = out_dir / "summary.txt"
     summary_path.write_text(summary_text, encoding="utf-8")

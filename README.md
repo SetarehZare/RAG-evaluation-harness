@@ -472,6 +472,15 @@ The threshold controls the coverage / accuracy tradeoff. Pick the row that fits 
 
 Run any row with: `python run_experiment.py --threshold <value> --analyze-only`
 
+The analysis output automatically recommends the lowest threshold where the calibrated confident-wrong rate first drops below 20%:
+
+```
+================================================================
+Recommended threshold (calibrated, confident-wrong <= 20%):
+  --threshold 0.35  =>  coverage 30.3%, confident-wrong 17.6%, abstention recall 73.3%
+Re-run analysis: python run_experiment.py --threshold 0.35 --analyze-only
+```
+
 ### Plots
 
 **Risk–coverage curve** — the calibrated signal (blue) stays below the others at every coverage level, meaning lower error rate for the same answer rate.
