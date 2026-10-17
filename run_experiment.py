@@ -37,6 +37,7 @@ import json
 import logging
 import random
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -257,7 +258,14 @@ def run_analysis(args: argparse.Namespace, results_path: Path, out_dir: Path) ->
     ]
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    summary_lines = ["=" * 64, f"Results on {len(test_idx)} test queries (threshold={thr})", "=" * 64]
+    n_answerable = sum(records[i]["is_answerable"] for i in test_idx)
+    n_unanswerable = len(test_idx) - n_answerable
+    summary_lines = [
+        "=" * 64,
+        f"Results on {len(test_idx)} test queries (threshold={thr})",
+        f"  {n_answerable} answerable  |  {n_unanswerable} unanswerable",
+        "=" * 64,
+    ]
 
     for name, outcomes, conf, correct in signals:
         aurc = area_under_risk_coverage(outcomes)
@@ -326,6 +334,7 @@ def main(argv=None) -> None:
     args = parse_args(argv)
     results_path = Path(args.results_file)
     out_dir = Path(args.out_dir)
+    _start = time.monotonic()
 
     if not args.analyze_only:
         run_generation(args, results_path)
@@ -337,6 +346,8 @@ def main(argv=None) -> None:
         sys.exit(1)
 
     run_analysis(args, results_path, out_dir)
+    elapsed = time.monotonic() - _start
+    logger.info("Total runtime: %dm %02ds", int(elapsed // 60), int(elapsed % 60))
 
 
 if __name__ == "__main__":
