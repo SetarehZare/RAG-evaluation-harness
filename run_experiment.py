@@ -257,13 +257,29 @@ def run_analysis(args: argparse.Namespace, results_path: Path, out_dir: Path) ->
         ("Calibrated", outcomes_c, calibrated_conf, test_correct),
     ]
 
+    from selective_rag.generator import is_abstention as _is_abstention
+
     out_dir.mkdir(parents=True, exist_ok=True)
     n_answerable = sum(records[i]["is_answerable"] for i in test_idx)
     n_unanswerable = len(test_idx) - n_answerable
+
+    abstained_on_answerable = sum(
+        _is_abstention(records[i]["answer"])
+        for i in test_idx if records[i]["is_answerable"]
+    )
+    abstained_on_unanswerable = sum(
+        _is_abstention(records[i]["answer"])
+        for i in test_idx if not records[i]["is_answerable"]
+    )
+
     summary_lines = [
         "=" * 64,
         f"Results on {len(test_idx)} test queries (threshold={thr})",
         f"  {n_answerable} answerable  |  {n_unanswerable} unanswerable",
+        f"  Model abstained on {abstained_on_answerable}/{n_answerable} answerable "
+        f"({abstained_on_answerable/n_answerable:.0%} false-abstain rate)  |  "
+        f"{abstained_on_unanswerable}/{n_unanswerable} unanswerable "
+        f"({abstained_on_unanswerable/n_unanswerable:.0%} correct-abstain rate)",
         "=" * 64,
     ]
 
