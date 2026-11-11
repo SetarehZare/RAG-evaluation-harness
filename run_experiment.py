@@ -271,11 +271,14 @@ def run_analysis(args: argparse.Namespace, results_path: Path, out_dir: Path) ->
         _is_abstention(records[i]["answer"])
         for i in test_idx if not records[i]["is_answerable"]
     )
+    n_correct = sum(records[i]["candidate_correct"] for i in test_idx)
+    baseline_acc = n_correct / len(test_idx) if test_idx.size else 0.0
 
     summary_lines = [
         "=" * 64,
         f"Results on {len(test_idx)} test queries (threshold={thr})",
         f"  {n_answerable} answerable  |  {n_unanswerable} unanswerable",
+        f"  Baseline accuracy (no abstention): {n_correct}/{len(test_idx)} = {baseline_acc:.1%}",
         f"  Model abstained on {abstained_on_answerable}/{n_answerable} answerable "
         f"({abstained_on_answerable/n_answerable:.0%} false-abstain rate)  |  "
         f"{abstained_on_unanswerable}/{n_unanswerable} unanswerable "
